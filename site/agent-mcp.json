@@ -1,0 +1,7 @@
+{
+  "protocol": "nsdeploy-agent-mcp/v1",
+  "network": "drone_build_planner",
+  "front_man": "drone_build_planner",
+  "available": false,
+  "reason": "The agent network runs in the browser. The sizing tools themselves are also served as a public read-only MCP server at /api/mcp."
+}

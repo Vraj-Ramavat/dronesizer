@@ -1,0 +1,14 @@
+{
+  "name": "dronesizer",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "DroneSizer: an open agentic drone build planner.",
+  "scripts": {
+    "test": "node --test \"tests/*.test.mjs\"",
+    "catalog": "node ../tools/build_catalog.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

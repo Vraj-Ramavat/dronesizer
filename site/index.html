@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DroneSizer: agentic drone build planner</title>
+  <meta name="description" content="Size motors, props, ESCs and batteries for a multirotor and check thrust-to-weight and flight time from makers' published test data. Open, and callable by AI agents.">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="agent-manifest" href="agent-manifest.json">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="assistant.css">
+  <script type="module" src="js/planner-page.js"></script>
+  <script type="module" src="site.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap header-row">
+      <a class="logo" href="#top" aria-label="DroneSizer home">
+        <img src="favicon.svg" alt="" width="32" height="32">
+        <span>DroneSizer</span>
+      </a>
+      <nav aria-label="Sections">
+        <a href="#check">Check a build</a>
+        <a href="#find">Find a build</a>
+        <a href="#motors">Tested motors</a>
+        <a href="#assistant">Ask the assistant</a>
+        <a href="#for-agents">For agents</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <div class="wrap">
+        <h1>Pick motors, props and batteries from real test data</h1>
+        <p class="lead">DroneSizer checks a multirotor build's thrust-to-weight, hover throttle, current and flight time. Numbers for listed motors come from the makers' own thrust tables, with the source linked. Anything else is clearly marked as an estimate. It is open, and any AI agent can call it.</p>
+        <ul class="hero-points">
+          <li><strong>Measured, not guessed:</strong> interpolated from published test rows</li>
+          <li><strong>Includes Indian makers:</strong> ReflexDrive motors made in Lucknow</li>
+          <li><strong>Agent-ready:</strong> chat here, call it from another agent site, or use its MCP server</li>
+        </ul>
+      </div>
+    </section>
+
+    <section id="check" class="panel-section" aria-labelledby="check-heading">
+      <div class="wrap two-col">
+        <div class="card">
+          <h2 id="check-heading">Check a build</h2>
+          <form id="check-form" novalidate>
+            <label>Motor and prop
+              <select name="motor_id" required>
+                <option value="">Choose a tested motor…</option>
+              </select>
+            </label>
+            <fieldset id="custom-motor" hidden>
+              <legend>Your motor (estimate)</legend>
+              <div class="row3">
+                <label>KV <input name="custom_kv" type="number" min="20" max="5000" step="1"></label>
+                <label>Motor mass (g) <input name="custom_motor_mass_g" type="number" min="1" step="0.1"></label>
+                <label>Max current (A) <input name="custom_max_current_a" type="number" min="1" step="0.5"></label>
+              </div>
+              <div class="row3">
+                <label>Prop diameter (in) <input name="custom_prop_diameter_in" type="number" min="2" max="40" step="0.1"></label>
+                <label>Prop pitch (in) <input name="custom_prop_pitch_in" type="number" min="1" max="20" step="0.1"></label>
+              </div>
+            </fieldset>
+            <div class="row3">
+              <label>Motors <input name="motor_count" type="number" min="3" max="16" step="1" value="4" required></label>
+              <label>Cells (S) <input name="cells" type="number" min="1" max="14" step="1" placeholder="test cells"></label>
+              <label>Chemistry
+                <select name="chemistry"><option value="lipo">LiPo</option><option value="liion">Li-ion</option></select>
+              </label>
+            </div>
+            <div class="row3">
+              <label>Battery (mAh) <input name="battery_mah" type="number" min="100" step="50" required></label>
+              <label>C rating <input name="battery_c" type="number" min="1" step="1"></label>
+              <label>Battery mass (g) <input name="battery_mass_g" type="number" min="1" step="1" placeholder="estimate"></label>
+            </div>
+            <div class="row3">
+              <label>Frame + electronics (g) <input name="frame_mass_g" type="number" min="1" step="1" required></label>
+              <label>Payload (g) <input name="payload_g" type="number" min="0" step="1" value="0"></label>
+              <label>ESC rating (A) <input name="esc_current_a" type="number" min="1" step="1"></label>
+            </div>
+            <details class="more">
+              <summary>More options</summary>
+              <div class="row3">
+                <label>Wheelbase (mm) <input name="frame_wheelbase_mm" type="number" min="50" step="1"></label>
+                <label>Altitude (m) <input name="altitude_m" type="number" min="0" max="6000" step="1"></label>
+                <label>Avionics power (W) <input name="avionics_power_w" type="number" min="0" step="1" placeholder="auto"></label>
+              </div>
+            </details>
+            <p class="fine">Frame + electronics means the frame with flight controller, GPS, receiver, camera and wiring, but without motors, props, ESCs and battery.</p>
+            <button type="submit">Check this build</button>
+          </form>
+        </div>
+        <div class="card result-card" aria-live="polite">
+          <h3>Result</h3>
+          <div id="check-result"><p class="placeholder">Choose a motor, fill in the battery and weights, and select Check this build.</p></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="find" class="panel-section alt" aria-labelledby="find-heading">
+      <div class="wrap">
+        <div class="card">
+          <h2 id="find-heading">Find a build</h2>
+          <p>Give the frame and payload. DroneSizer tries every tested motor with battery sizes from 450 to 57,000 mAh and ranks what meets your thrust-to-weight target by hover time.</p>
+          <form id="suggest-form" class="suggest-grid" novalidate>
+            <label>Frame + electronics (g) <input name="frame_mass_g" type="number" min="1" step="1" required></label>
+            <label>Payload (g) <input name="payload_g" type="number" min="0" step="1" value="0"></label>
+            <label>Motors <input name="motor_count" type="number" min="3" max="16" step="1" value="4"></label>
+            <label>Wheelbase (mm) <input name="frame_wheelbase_mm" type="number" min="50" step="1"></label>
+            <label>Largest prop (in) <input name="max_prop_in" type="number" min="2" max="40" step="0.5"></label>
+            <label>Min thrust-to-weight <input name="min_thrust_to_weight" type="number" min="1.2" max="15" step="0.1" value="2"></label>
+            <label>Cells (S) <input name="cells" type="number" min="1" max="14" step="1" placeholder="any"></label>
+            <label>Chemistry
+              <select name="chemistry"><option value="lipo">LiPo</option><option value="liion">Li-ion</option></select>
+            </label>
+            <label class="check"><input name="made_in_india" type="checkbox"> Made in India only</label>
+            <button type="submit">Find builds</button>
+          </form>
+          <div id="suggest-result" aria-live="polite"></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="motors" class="panel-section" aria-labelledby="motors-heading">
+      <div class="wrap">
+        <h2 id="motors-heading">Tested motors</h2>
+        <p>Each line is one motor and prop from a maker's published test table. Max thrust and current are the table's top row at its test voltage.</p>
+        <div class="table-wrap">
+          <table class="catalog">
+            <thead><tr><th scope="col">Motor</th><th scope="col">Prop</th><th scope="col">Test</th><th scope="col">Max thrust</th><th scope="col">Current at max</th><th scope="col">Motor mass</th><th scope="col">Data</th></tr></thead>
+            <tbody id="catalog-body"></tbody>
+          </table>
+        </div>
+        <h3 id="method">How the numbers are worked out</h3>
+        <ul id="method-list" class="method"></ul>
+      </div>
+    </section>
+
+    <section id="assistant" class="assistant" aria-labelledby="assistant-heading">
+      <div class="wrap">
+        <h2 id="assistant-heading">Ask DroneSizer</h2>
+        <p>Describe your drone in plain words. The assistant checks builds and searches the tested motors with the same engine as the forms above, and can put a result on this page.</p>
+        <p class="assistant-note">Your messages and the results the assistant reads go to the AI provider you choose in the settings below, using your own key. Your key stays in this browser. DroneSizer has no server that sees your chat.</p>
+        <p id="assistant-status" role="status">Connecting the assistant… If this message stays, the assistant could not load. You can still use the page directly.</p>
+        <div id="agent-app">
+          <div data-ns-slot="header"></div>
+          <div class="assistant-panels">
+            <div data-ns-slot="chat"></div>
+            <div data-ns-slot="agents"></div>
+          </div>
+          <div data-ns-slot="settings"></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="for-agents" class="panel-section alt" aria-labelledby="agents-heading">
+      <div class="wrap">
+        <h2 id="agents-heading">For agents and developers</h2>
+        <ul class="agent-links">
+          <li><strong>Agent network:</strong> <code id="network-url">drone_build_planner</code> next to <a href="agent-manifest.json">agent-manifest.json</a>. Other open agentic websites can call it; its bridge shares four read-only tools with every site.</li>
+          <li><strong>MCP server:</strong> <code id="mcp-url">/api/mcp</code> (Streamable HTTP, no key, read-only) with list_motors, check_build, suggest_builds and get_method_notes.</li>
+          <li><strong>Data:</strong> every test row and its source page are in <a href="js/catalog.js">js/catalog.js</a>.</li>
+        </ul>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <p>DroneSizer gives planning estimates, not a guarantee. Bench-test your motors and props before flight, and follow your local drone rules.</p>
+      <p>Test data belongs to the makers named with each motor and was copied from their pages on the date listed.</p>
+    </div>
+  </footer>
+</body>
+</html>

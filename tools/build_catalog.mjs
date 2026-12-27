@@ -1,0 +1,136 @@
+// Builds site/js/catalog.js from data-raw/motors.json.
+// It keeps every published test row as it was recorded, and fits the coefficients the
+// generic (estimate) model uses, from the same rows, so the estimate is calibrated on
+// real tests and its typical error is known.
+//   node tools/build_catalog.mjs
+import { readFileSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { dirname, join } from "node:path";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const raw = JSON.parse(readFileSync(join(root, "data-raw/motors.json"), "utf8"));
+const RHO_TEST = 1.2;
+
+function blades(prop) {
+  return /-3\b|GF51466|tri/i.test(prop.name) ? 3 : 2;
+}
+
+function median(values) {
+  const s = [...values].sort((a, b) => a - b);
+  const m = Math.floor(s.length / 2);
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+}
+
+// Least squares for y = a + b*x1 + c*x2, solved by normal equations (3x3).
+function fit(points) {
+  const A = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+  const B = [0, 0, 0];
+  for (const p of points) {
+    const v = [1, p.x1, p.x2];
+    for (let i = 0; i < 3; i += 1) {
+      B[i] += v[i] * p.y;
+      for (let j = 0; j < 3; j += 1) A[i][j] += v[i] * v[j];
+    }
+  }
+  // If every point has the same x2, drop that column.
+  if (A[2][2] === 0 || points.every((p) => p.x2 === points[0].x2)) {
+    const n = A[0][0], sx = A[0][1], sxx = A[1][1], sy = B[0], sxy = B[1];
+    const b = (n * sxy - sx * sy) / (n * sxx - sx * sx);
+    return [(sy - b * sx) / n, b, 0];
+  }
+  const m = A.map((row, i) => [...row, B[i]]);
+  for (let c = 0; c < 3; c += 1) {
+    let p = c;
+    for (let r = c + 1; r < 3; r += 1) if (Math.abs(m[r][c]) > Math.abs(m[p][c])) p = r;
+    [m[c], m[p]] = [m[p], m[c]];
+    for (let r = 0; r < 3; r += 1) {
+      if (r === c) continue;
+      const f = m[r][c] / m[c][c];
+      for (let k = c; k < 4; k += 1) m[r][k] -= f * m[c][k];
+    }
+  }
+  return [m[0][3] / m[0][0], m[1][3] / m[1][1], m[2][3] / m[2][2]];
+}
+
+const motors = [];
+const ctPts = [];
+const cpPts = [];
+const loads = [];
+for (const m of raw) {
+  const rows = m.rows
+    .filter((r) => r.thrust_g > 0 && r.current_a > 0)
+    .map((r) => ({
+      throttle_pct: r.throttle_pct,
+      voltage_v: r.voltage_v ?? null,
+      current_a: r.current_a,
+      power_w: r.power_w ?? (r.voltage_v ? +(r.voltage_v * r.current_a).toFixed(1) : null),
+      thrust_g: r.thrust_g,
+      rpm: r.rpm ?? null,
+    }))
+    .sort((a, b) => a.thrust_g - b.thrust_g);
+  const volts = rows.map((r) => r.voltage_v).filter((v) => v);
+  const testV = volts.length ? median(volts) : (m.test_voltage_v ?? m.cells * 3.8);
+  const D = m.prop.diameter_in * 0.0254;
+  const pd = m.prop.pitch_in / m.prop.diameter_in;
+  const b = blades(m.prop);
+  const cts = [];
+  const cps = [];
+  for (const r of rows) {
+    if (!r.rpm || r.throttle_pct < 30 || !r.power_w) continue;
+    const n = r.rpm / 60;
+    cts.push((r.thrust_g * 9.80665 / 1000) / (RHO_TEST * n * n * D ** 4));
+    cps.push(r.power_w / (RHO_TEST * n ** 3 * D ** 5));
+  }
+  if (cts.length) {
+    ctPts.push({ x1: pd, x2: b - 2, y: median(cts), id: m.id });
+    cpPts.push({ x1: pd, x2: b - 2, y: median(cps), id: m.id });
+  }
+  const top = rows.reduce((a, r) => (r.throttle_pct > a.throttle_pct ? r : a), rows[0]);
+  if (top.rpm && top.throttle_pct >= 98) loads.push(top.rpm / (m.kv * (top.voltage_v ?? testV)));
+  motors.push({
+    id: m.id,
+    brand: m.brand,
+    model: m.model,
+    kv: m.kv,
+    motor_mass_g: m.motor_mass_g,
+    integrated_esc: /x6plus|integrated/i.test(m.id + " " + (m.notes || "")) && /hobbywing/i.test(m.brand),
+    test_cells: m.cells,
+    test_voltage_v: +testV.toFixed(2),
+    prop: { name: m.prop.name, diameter_in: m.prop.diameter_in, pitch_in: m.prop.pitch_in, blades: b },
+    peak_current_a: m.peak_current_a ?? m.max_continuous_current_a ?? null,
+    max_power_w: m.max_power_w ?? null,
+    made_in_india: /made in india/i.test(m.notes || ""),
+    rows,
+    source_url: m.source_url,
+    source_title: m.source_title,
+    accessed: m.accessed,
+    notes: m.notes,
+  });
+}
+
+const ct = fit(ctPts);
+const cp = fit(cpPts);
+const err = (pts, c) => median(pts.map((p) => Math.abs((c[0] + c[1] * p.x1 + c[2] * p.x2) / p.y - 1)));
+const maxErr = (pts, c) => Math.max(...pts.map((p) => Math.abs((c[0] + c[1] * p.x1 + c[2] * p.x2) / p.y - 1)));
+const pdValues = ctPts.map((p) => p.x1);
+const calibration = {
+  rho_test: RHO_TEST,
+  ct: { a: +ct[0].toFixed(5), b: +ct[1].toFixed(5), c_per_extra_blade: +ct[2].toFixed(5) },
+  cp_electric: { a: +cp[0].toFixed(5), b: +cp[1].toFixed(5), c_per_extra_blade: +cp[2].toFixed(5) },
+  median_error_ct: +err(ctPts, ct).toFixed(3),
+  median_error_cp: +err(cpPts, cp).toFixed(3),
+  max_error_ct: +maxErr(ctPts, ct).toFixed(3),
+  max_error_cp: +maxErr(cpPts, cp).toFixed(3),
+  load_factor: +median(loads).toFixed(3),
+  pitch_ratio_range: [+Math.min(...pdValues).toFixed(2), +Math.max(...pdValues).toFixed(2)],
+  fitted_on: ctPts.length,
+};
+
+const out = `// Generated by tools/build_catalog.mjs from data-raw/motors.json. Do not edit by hand.
+// Every row is a published manufacturer test row; each motor names its source page.
+export const MOTORS = ${JSON.stringify(motors, null, 1)};
+
+export const CALIBRATION = ${JSON.stringify(calibration, null, 1)};
+`;
+writeFileSync(join(root, "site/js/catalog.js"), out);
+console.log(`${motors.length} motor/prop tests written. Calibration:`, calibration);

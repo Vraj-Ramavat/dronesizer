@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "networks": {
+    "drone_build_planner": {}
+  }
+}

@@ -1,0 +1,97 @@
+{
+  "brand": "DroneSizer Assistant",
+  "networks": [
+    {
+      "name": "drone_build_planner",
+      "front_man": "drone_build_planner",
+      "hocon": "./drone_build_planner.network.json",
+      "description": "Ask me to size motors, props, ESCs and batteries for a multirotor, or to check a build's thrust-to-weight and flight time.",
+      "tags": [
+        "agentified-website",
+        "drones",
+        "engineering-calculator"
+      ],
+      "sample_queries": [
+        "My 750 mm quad frame with electronics weighs 2.5 kg and carries a 1 kg payload. Which motors and battery give the longest flight?",
+        "Check 4 ReflexDrive RD5008 340KV motors on 18x6.1 props with a 6S 22000 mAh 25C LiPo, 2500 g frame and 1000 g payload.",
+        "Will a 2207 1950KV motor on 5.1 inch props lift a 760 g 5 inch quad, and how long will it hover?",
+        "Show the best Made in India option for a 2 kg hexacopter on the page.",
+        "Can you order these motors for me?"
+      ]
+    }
+  ],
+  "llm_router": {
+    "base_url": "https://api.otari.ai/api/v1",
+    "mock": false,
+    "byok_router": "https://api.otari.ai/api/v1"
+  },
+  "allowed_peers": [],
+  "peer_policy": {
+    "mode": "closed",
+    "deny_origins": [],
+    "note": "Local agents and page-local actions only. Other sites may call this network; its bridge shares four read-only sizing tools with every site."
+  },
+  "agent_mcp": {
+    "protocol": "nsdeploy-agent-mcp/v1",
+    "network": "drone_build_planner",
+    "front_man": "drone_build_planner",
+    "available": false,
+    "reason": "The agent network runs in the browser. The sizing tools themselves are also served as a public read-only MCP server at /api/mcp."
+  },
+  "mcp_servers": [
+    {
+      "url": "./api/mcp",
+      "transport": "streamable-http",
+      "auth": "none",
+      "tools": [
+        "list_motors",
+        "check_build",
+        "suggest_builds",
+        "get_method_notes"
+      ],
+      "description": "The same sizing engine as the page, as a stateless read-only MCP server."
+    }
+  ],
+  "theme": {
+    "primary": "#0f4c81"
+  },
+  "linking": {
+    "protocol": "nsdeploy-link/v1",
+    "exports": [
+      {
+        "network": "drone_build_planner",
+        "front_man": "drone_build_planner",
+        "aliases": [
+          "drone_build_planner",
+          "dronesizer"
+        ],
+        "url": "drone_build_planner"
+      }
+    ],
+    "imports": [],
+    "link_updates": {
+      "mode": "browser-local"
+    }
+  },
+  "deployment": {
+    "mode": "static",
+    "self_contained_runtime": true,
+    "browser_mock": false,
+    "direct_byok": true,
+    "direct_mcp_requires_cors": true,
+    "public_mcp_facade": false
+  },
+  "actions": {
+    "version": 1,
+    "module": "./site-actions.js",
+    "bridge": "./bridge/action-bridge.html",
+    "agentTools": [
+      "get_planner_state",
+      "list_motors",
+      "check_build",
+      "suggest_builds",
+      "get_method_notes",
+      "show_on_page"
+    ]
+  }
+}
